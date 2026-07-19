@@ -1,6 +1,7 @@
 package com.ryanheise.just_audio;
 
 import android.content.Context;
+import android.content.SharedPreferences;
 import android.media.audiofx.AudioEffect;
 import android.media.audiofx.Equalizer;
 import android.media.audiofx.LoudnessEnhancer;
@@ -11,7 +12,10 @@ import android.os.Looper;
 import androidx.media3.common.C;
 import androidx.media3.exoplayer.DefaultLivePlaybackSpeedControl;
 import androidx.media3.exoplayer.DefaultLoadControl;
+import androidx.media3.common.audio.AudioProcessor;
 import androidx.media3.exoplayer.DefaultRenderersFactory;
+import androidx.media3.exoplayer.audio.AudioSink;
+import androidx.media3.exoplayer.audio.DefaultAudioSink;
 import androidx.media3.exoplayer.ExoPlaybackException;
 import androidx.media3.exoplayer.LivePlaybackSpeedControl;
 import androidx.media3.exoplayer.LoadControl;
@@ -774,10 +778,32 @@ public class AudioPlayer implements MethodCallHandler, Player.Listener, Metadata
         player.prepare();
     }
 
+    // kashou patch, sink options come from the flutter prefs at player creation
+    private DefaultRenderersFactory buildKashouRenderersFactory() {
+        SharedPreferences prefs = context.getSharedPreferences(
+            "FlutterSharedPreferences", Context.MODE_PRIVATE);
+        String quality = prefs.getString("flutter.resampler_quality", "High");
+        boolean floatOutput = quality.equals("High") || quality.equals("Very High");
+        boolean dither = prefs.getBoolean("flutter.enable_dither", false);
+        return new DefaultRenderersFactory(context) {
+            @Override
+            protected AudioSink buildAudioSink(Context context, boolean enableFloatOutput,
+                    boolean enableAudioTrackPlaybackParams) {
+                DefaultAudioSink.Builder sink = new DefaultAudioSink.Builder(context)
+                    .setEnableFloatOutput(floatOutput)
+                    .setEnableAudioTrackPlaybackParams(enableAudioTrackPlaybackParams);
+                if (dither && !floatOutput) {
+                    sink.setAudioProcessors(new AudioProcessor[] { new DitherAudioProcessor() });
+                }
+                return sink.build();
+            }
+        };
+    }
+
     private void ensurePlayerInitialized() {
         if (player == null) {
             RenderersFactory renderersFactory = (eventHandler, videoListener, audioListener, textOutput, metadataOutput) -> {
-                Renderer[] defaultRenderers = new DefaultRenderersFactory(context)
+                Renderer[] defaultRenderers = buildKashouRenderersFactory()
                     .createRenderers(eventHandler, videoListener, audioListener, textOutput, metadataOutput);
                 Renderer[] allRenderers = Arrays.copyOf(defaultRenderers, defaultRenderers.length + 1);
                 allRenderers[defaultRenderers.length] = new ObserverRenderer();
