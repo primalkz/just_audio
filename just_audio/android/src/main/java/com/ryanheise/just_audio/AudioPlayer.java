@@ -52,8 +52,10 @@ import androidx.media3.exoplayer.dash.DashMediaSource; // Deprecated
 import androidx.media3.exoplayer.hls.HlsMediaSource; // Deprecated
 import androidx.media3.exoplayer.trackselection.TrackSelectionArray;
 import androidx.media3.datasource.DataSource;
+import androidx.media3.datasource.DataSpec;
 import androidx.media3.datasource.DefaultDataSource;
 import androidx.media3.datasource.DefaultHttpDataSource;
+import androidx.media3.datasource.ResolvingDataSource;
 import androidx.media3.common.MimeTypes;
 import androidx.media3.common.util.Util;
 import io.flutter.Log;
@@ -750,7 +752,32 @@ public class AudioPlayer implements MethodCallHandler, Player.Listener, Metadata
         if (stringHeaders != null && stringHeaders.size() > 0) {
             httpDataSourceFactory.setDefaultRequestProperties(stringHeaders);
         }
-        return new DefaultDataSource.Factory(context, httpDataSourceFactory);
+        DefaultDataSource.Factory upstreamFactory =
+            new DefaultDataSource.Factory(context, httpDataSourceFactory);
+        return new ResolvingDataSource.Factory(upstreamFactory,
+            new ResolvingDataSource.Resolver() {
+                @Override
+                public DataSpec resolveDataSpec(DataSpec dataSpec) {
+                    if (dataSpec.length == C.LENGTH_UNSET) {
+                        String clen = dataSpec.uri.getQueryParameter("clen");
+                        if (clen != null) {
+                            try {
+                                long total = Long.parseLong(clen);
+                                long remaining = total - dataSpec.position;
+                                if (remaining > 0) {
+                                    return dataSpec.subrange(0, remaining);
+                                }
+                            } catch (NumberFormatException e) {
+                            }
+                        }
+                    }
+                    return dataSpec;
+                }
+                @Override
+                public Uri resolveReportedUri(Uri uri) {
+                    return uri;
+                }
+            });
     }
 
     private void load(final List<MediaSource> mediaSources, ShuffleOrder shuffleOrder, final long initialPosition, final Integer initialIndex, final Result result) {
