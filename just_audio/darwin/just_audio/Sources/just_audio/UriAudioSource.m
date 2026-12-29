@@ -2,6 +2,7 @@
 #import "./include/just_audio/IndexedAudioSource.h"
 #import "./include/just_audio/IndexedPlayerItem.h"
 #import "./include/just_audio/LoadControl.h"
+#import "./include/just_audio/EqualizerTap.h"
 #import <AVFoundation/AVFoundation.h>
 
 @implementation UriAudioSource {
@@ -89,6 +90,7 @@
             item.preferredPeakBitRate = [_loadControl.preferredPeakBitRate doubleValue];
         }
     }
+    [EqualizerTap attach:item];
 
     return item;
 }

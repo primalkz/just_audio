@@ -1,5 +1,6 @@
 #import "./include/just_audio/JustAudioPlugin.h"
 #import "./include/just_audio/AudioPlayer.h"
+#import "./include/just_audio/EqualizerTap.h"
 #import <AVFoundation/AVFoundation.h>
 #include <TargetConditionals.h>
 
@@ -51,6 +52,9 @@
         }
         [_players removeAllObjects];
         result(@{});
+    } else if ([@"setEqualizer" isEqualToString:call.method]) {
+        [EqualizerTap configure:call.arguments];
+        result(nil);
     } else {
         result(FlutterMethodNotImplemented);
     }
