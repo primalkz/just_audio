@@ -65,6 +65,11 @@ public class MainMethodCallHandler implements MethodCallHandler {
             result.success(new HashMap<String, Object>());
             break;
         }
+        case "setEqualizer": {
+            EqualizerEngine.set(call.arguments());
+            result.success(null);
+            break;
+        }
         default:
             result.notImplemented();
             break;

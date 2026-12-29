@@ -1,7 +1,6 @@
 package com.ryanheise.just_audio;
 
 import android.content.Context;
-import android.content.SharedPreferences;
 import android.media.audiofx.AudioEffect;
 import android.media.audiofx.Equalizer;
 import android.media.audiofx.LoudnessEnhancer;
@@ -805,24 +804,26 @@ public class AudioPlayer implements MethodCallHandler, Player.Listener, Metadata
         player.prepare();
     }
 
-    // kashou patch, sink options come from the flutter prefs at player creation
     private DefaultRenderersFactory buildKashouRenderersFactory() {
-        SharedPreferences prefs = context.getSharedPreferences(
-            "FlutterSharedPreferences", Context.MODE_PRIVATE);
-        String quality = prefs.getString("flutter.resampler_quality", "High");
-        boolean floatOutput = quality.equals("High") || quality.equals("Very High");
-        boolean dither = prefs.getBoolean("flutter.enable_dither", false);
         return new DefaultRenderersFactory(context) {
             @Override
             protected AudioSink buildAudioSink(Context context, boolean enableFloatOutput,
                     boolean enableAudioTrackPlaybackParams) {
-                DefaultAudioSink.Builder sink = new DefaultAudioSink.Builder(context)
-                    .setEnableFloatOutput(floatOutput)
-                    .setEnableAudioTrackPlaybackParams(enableAudioTrackPlaybackParams);
-                if (dither && !floatOutput) {
-                    sink.setAudioProcessors(new AudioProcessor[] { new DitherAudioProcessor() });
-                }
-                return sink.build();
+                return new HiResAudioSink(new DefaultAudioSink.Builder(context)
+                    .setEnableFloatOutput(true)
+                    .setEnableAudioTrackPlaybackParams(enableAudioTrackPlaybackParams)
+                    .setAudioProcessorChain(new DefaultAudioSink.DefaultAudioProcessorChain() {
+                        private final AudioProcessor equalizer = new EqualizerAudioProcessor();
+
+                        @Override
+                        public AudioProcessor[] getAudioProcessors() {
+                            AudioProcessor[] chain = super.getAudioProcessors();
+                            AudioProcessor[] all = Arrays.copyOf(chain, chain.length + 1);
+                            all[chain.length] = equalizer;
+                            return all;
+                        }
+                    })
+                    .build());
             }
         };
     }
