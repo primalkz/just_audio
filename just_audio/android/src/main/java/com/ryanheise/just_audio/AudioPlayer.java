@@ -112,6 +112,7 @@ public class AudioPlayer implements MethodCallHandler, Player.Listener, Metadata
 
     private ExoPlayer player;
     private Integer audioSessionId;
+    private double loudnessGain;
     private Integer errorCode;
     private String errorMessage;
     private Integer currentIndex;
@@ -226,7 +227,7 @@ public class AudioPlayer implements MethodCallHandler, Player.Listener, Metadata
             this.audioSessionId = audioSessionId;
         }
         clearAudioEffects();
-        if (this.audioSessionId != null) {
+        if (this.audioSessionId != null && !UsbOutput.ready(context)) {
             for (Object rawAudioEffect : rawAudioEffects) {
                 Map<?, ?> json = (Map<?, ?>)rawAudioEffect;
                 AudioEffect audioEffect = decodeAudioEffect(rawAudioEffect, this.audioSessionId);
@@ -236,6 +237,7 @@ public class AudioPlayer implements MethodCallHandler, Player.Listener, Metadata
                 audioEffects.add(audioEffect);
                 audioEffectsMap.put((String)json.get("type"), audioEffect);
             }
+            if (loudnessGain != 0) loudnessEnhancerSetTargetGain(loudnessGain);
         }
         enqueuePlaybackEvent();
     }
@@ -809,7 +811,9 @@ public class AudioPlayer implements MethodCallHandler, Player.Listener, Metadata
             @Override
             protected AudioSink buildAudioSink(Context context, boolean enableFloatOutput,
                     boolean enableAudioTrackPlaybackParams) {
+                UsbOutput usb = new UsbOutput(context);
                 return new HiResAudioSink(new DefaultAudioSink.Builder(context)
+                    .setAudioTrackProvider(usb)
                     .setEnableFloatOutput(true)
                     .setEnableAudioTrackPlaybackParams(enableAudioTrackPlaybackParams)
                     .setAudioProcessorChain(new DefaultAudioSink.DefaultAudioProcessorChain() {
@@ -823,7 +827,7 @@ public class AudioPlayer implements MethodCallHandler, Player.Listener, Metadata
                             return all;
                         }
                     })
-                    .build());
+                    .build(), usb);
             }
         };
     }
@@ -874,12 +878,15 @@ public class AudioPlayer implements MethodCallHandler, Player.Listener, Metadata
     }
 
     private void audioEffectSetEnabled(String type, boolean enabled) {
-        audioEffectsMap.get(type).setEnabled(enabled);
+        AudioEffect effect = audioEffectsMap.get(type);
+        if (effect != null) effect.setEnabled(enabled);
     }
 
     private void loudnessEnhancerSetTargetGain(double targetGain) {
         int targetGainMillibels = (int)Math.round(targetGain * 100.0); // target gain needs to be provided in milliBel, the user provides the value in deciBel
-        ((LoudnessEnhancer)audioEffectsMap.get("AndroidLoudnessEnhancer")).setTargetGain(targetGainMillibels);
+        loudnessGain = targetGain;
+        LoudnessEnhancer effect = (LoudnessEnhancer)audioEffectsMap.get("AndroidLoudnessEnhancer");
+        if (effect != null) effect.setTargetGain(targetGainMillibels);
     }
 
     private Map<String, Object> equalizerAudioEffectGetParameters() {
@@ -1048,6 +1055,16 @@ public class AudioPlayer implements MethodCallHandler, Player.Listener, Metadata
             playResult.success(new HashMap<String, Object>());
             playResult = null;
         }
+    }
+
+    void reopenOutput() {
+        if (player == null) return;
+        setAudioSessionId(player.getAudioSessionId());
+        broadcastPendingPlaybackEvent();
+        int state = player.getPlaybackState();
+        if (state != Player.STATE_READY && state != Player.STATE_BUFFERING) return;
+        player.stop();
+        player.prepare();
     }
 
     public void setVolume(final float volume) {

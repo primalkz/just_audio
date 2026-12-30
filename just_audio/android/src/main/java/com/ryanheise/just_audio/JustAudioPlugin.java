@@ -26,6 +26,8 @@ public class JustAudioPlugin implements FlutterPlugin {
 
         channel = new MethodChannel(messenger, "com.ryanheise.just_audio.methods");
         channel.setMethodCallHandler(methodCallHandler);
+        MethodChannel events = channel;
+        UsbOutput.listener = live -> events.invokeMethod("usbChanged", live);
         @SuppressWarnings("deprecation")
         FlutterEngine engine = binding.getFlutterEngine();
         engine.addEngineLifecycleListener(new EngineLifecycleListener() {
@@ -42,6 +44,8 @@ public class JustAudioPlugin implements FlutterPlugin {
 
     @Override
     public void onDetachedFromEngine(@NonNull FlutterPluginBinding binding) {
+        UsbOutput.listener = null;
+        methodCallHandler.setBitPerfect(false);
         methodCallHandler.dispose();
         methodCallHandler = null;
 

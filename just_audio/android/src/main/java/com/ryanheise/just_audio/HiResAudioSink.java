@@ -13,15 +13,19 @@ final class HiResAudioSink extends ForwardingAudioSink {
     private int encoding;
     private ByteBuffer buffer = ByteBuffer.allocateDirect(0);
     private boolean pending;
+    private final UsbOutput usb;
+    private boolean direct;
 
-    HiResAudioSink(AudioSink sink) {
+    HiResAudioSink(AudioSink sink, UsbOutput usb) {
         super(sink);
+        this.usb = usb;
     }
 
     @Override
     public void configure(Format format, int bufferSize, int[] outputChannels) throws ConfigurationException {
         encoding = format.pcmEncoding;
-        if (hiRes()) {
+        direct = (hiRes() || encoding == C.ENCODING_PCM_16BIT) && usb.match(format.sampleRate, format.channelCount);
+        if (direct || hiRes()) {
             frame = new double[format.channelCount];
             equalizer.prepare(format.sampleRate, frame.length);
             format = format.buildUpon().setPcmEncoding(C.ENCODING_PCM_FLOAT).build();
@@ -37,7 +41,7 @@ final class HiResAudioSink extends ForwardingAudioSink {
     @Override
     public boolean handleBuffer(ByteBuffer input, long timeUs, int accessUnits)
             throws InitializationException, WriteException {
-        if (!hiRes()) return super.handleBuffer(input, timeUs, accessUnits);
+        if (!direct && !hiRes()) return super.handleBuffer(input, timeUs, accessUnits);
         if (!pending) {
             convert(input);
             pending = true;
@@ -50,9 +54,14 @@ final class HiResAudioSink extends ForwardingAudioSink {
 
     private void convert(ByteBuffer input) {
         ByteBuffer in = input.duplicate().order(ByteOrder.LITTLE_ENDIAN);
-        int size = in.remaining() / (encoding == C.ENCODING_PCM_24BIT ? 3 : 4) * 4;
+        int size = in.remaining() / (encoding == C.ENCODING_PCM_24BIT ? 3 : encoding == C.ENCODING_PCM_16BIT ? 2 : 4) * 4;
         if (buffer.capacity() < size) buffer = ByteBuffer.allocateDirect(size).order(ByteOrder.nativeOrder());
         buffer.clear();
+        if (direct) {
+            while (in.hasRemaining()) buffer.putInt(exact(in));
+            buffer.flip();
+            return;
+        }
         equalizer.update();
         while (in.hasRemaining()) {
             for (int c = 0; c < frame.length; c++) frame[c] = sample(in);
@@ -60,6 +69,15 @@ final class HiResAudioSink extends ForwardingAudioSink {
             for (double x : frame) buffer.putFloat((float) x);
         }
         buffer.flip();
+    }
+
+    private int exact(ByteBuffer in) {
+        switch (encoding) {
+        case C.ENCODING_PCM_16BIT: return in.getShort() << 16;
+        case C.ENCODING_PCM_24BIT: return (in.get() & 0xff) << 8 | (in.get() & 0xff) << 16 | in.get() << 24;
+        case C.ENCODING_PCM_32BIT: return in.getInt();
+        default: return (int) Math.rint(in.getFloat() * 2147483648.0);
+        }
     }
 
     private double sample(ByteBuffer in) {
@@ -79,5 +97,12 @@ final class HiResAudioSink extends ForwardingAudioSink {
     public void reset() {
         pending = false;
         super.reset();
+        usb.forget();
+    }
+
+    @Override
+    public void release() {
+        super.release();
+        usb.release();
     }
 }

@@ -1,6 +1,9 @@
 package com.ryanheise.just_audio;
 
 import android.content.Context;
+import android.media.AudioDeviceCallback;
+import android.media.AudioDeviceInfo;
+import android.media.AudioManager;
 import androidx.annotation.NonNull;
 import io.flutter.plugin.common.BinaryMessenger;
 import io.flutter.plugin.common.MethodCall;
@@ -70,10 +73,56 @@ public class MainMethodCallHandler implements MethodCallHandler {
             result.success(null);
             break;
         }
+        case "setBitPerfect": {
+            setBitPerfect((Boolean) call.arguments());
+            result.success(null);
+            break;
+        }
+        case "usbInfo": {
+            result.success(UsbOutput.info(applicationContext));
+            break;
+        }
         default:
             result.notImplemented();
             break;
         }
+    }
+
+    private final AudioDeviceCallback plugged = new AudioDeviceCallback() {
+        @Override
+        public void onAudioDevicesAdded(AudioDeviceInfo[] devices) {
+            changed(devices);
+        }
+
+        @Override
+        public void onAudioDevicesRemoved(AudioDeviceInfo[] devices) {
+            changed(devices);
+        }
+
+        private void changed(AudioDeviceInfo[] devices) {
+            for (AudioDeviceInfo device : devices) {
+                if (!UsbOutput.isUsb(device)) continue;
+                reopen();
+                return;
+            }
+        }
+    };
+
+    void setBitPerfect(boolean on) {
+        on &= UsbOutput.SUPPORTED;
+        if (UsbOutput.wanted == on) return;
+        UsbOutput.wanted = on;
+        AudioManager manager = (AudioManager) applicationContext.getSystemService(Context.AUDIO_SERVICE);
+        if (on) {
+            manager.registerAudioDeviceCallback(plugged, null);
+        } else {
+            manager.unregisterAudioDeviceCallback(plugged);
+            reopen();
+        }
+    }
+
+    private void reopen() {
+        for (AudioPlayer player : players.values()) player.reopenOutput();
     }
 
     void dispose() {
